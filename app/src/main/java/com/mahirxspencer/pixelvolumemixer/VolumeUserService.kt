@@ -189,6 +189,37 @@ class VolumeUserService @Keep constructor(
         }
     }
 
+    override fun getMasterVolume(): Int {
+        return try {
+            audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+        } catch (t: Throwable) {
+            Log.e(TAG, "getMasterVolume failed", t)
+            0
+        }
+    }
+
+    override fun getMasterMaxVolume(): Int {
+        return try {
+            audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+        } catch (t: Throwable) {
+            Log.e(TAG, "getMasterMaxVolume failed", t)
+            1
+        }
+    }
+
+    override fun setMasterVolume(index: Int) {
+        try {
+            val max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+            audioManager.setStreamVolume(
+                AudioManager.STREAM_MUSIC,
+                index.coerceIn(0, max),
+                0
+            )
+        } catch (t: Throwable) {
+            Log.e(TAG, "setMasterVolume failed", t)
+        }
+    }
+
     override fun isAudioFocusIgnored(packageName: String?): Boolean {
         if (packageName.isNullOrBlank() || !PACKAGE_NAME_PATTERN.matcher(packageName).matches()) {
             return false

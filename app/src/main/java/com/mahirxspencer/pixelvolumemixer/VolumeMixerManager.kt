@@ -56,6 +56,19 @@ class VolumeMixerManager private constructor(context: Context) {
     val isBackgroundServiceEnabled: StateFlow<Boolean> = repository.isBackgroundServiceEnabled
         .stateIn(scope, SharingStarted.Eagerly, true)
 
+    val isFloatingOverlayEnabled: StateFlow<Boolean> = repository.isFloatingOverlayEnabled
+        .stateIn(scope, SharingStarted.Eagerly, false)
+
+    // Master STREAM_MUSIC volume, read/written through the privileged UserService.
+    private val _masterVolume = MutableStateFlow(0)
+    val masterVolume: StateFlow<Int> = _masterVolume.asStateFlow()
+
+    private val _masterMaxVolume = MutableStateFlow(25)
+    val masterMaxVolume: StateFlow<Int> = _masterMaxVolume.asStateFlow()
+
+    @Volatile
+    private var masterVolumeGeneration = 0
+
     // In-memory cache of presets (synced with DataStore)
     private val cachedPresets = ConcurrentHashMap<String, PackageVolumePreset>()
     private val appLabelCache = ConcurrentHashMap<String, String>()
@@ -75,7 +88,7 @@ class VolumeMixerManager private constructor(context: Context) {
         .processNameSuffix("volume_mixer")
         .tag("volume_mixer_service")
         .debuggable(BuildConfig.DEBUG)
-        .version(3)
+        .version(4)
 
     private val mixerCallback = object : IVolumeMixerCallback.Stub() {
         override fun onActiveAudioAppsChanged(apps: MutableList<ActiveAudioApp>?) {
@@ -103,6 +116,15 @@ class VolumeMixerManager private constructor(context: Context) {
             scope.launch(Dispatchers.IO) {
                 try {
                     service.registerCallback(mixerCallback)
+
+                    // 0. Read current master media volume from the privileged process
+                    try {
+                        val max = service.masterMaxVolume.coerceAtLeast(1)
+                        _masterMaxVolume.value = max
+                        _masterVolume.value = service.masterVolume.coerceIn(0, max)
+                    } catch (t: Throwable) {
+                        Log.d(TAG, "Failed to read master volume: ${t.message}")
+                    }
 
                     // 1. Sync all stored presets into VolumeUserService
                     val initialPresets = repository.getInitialPresets()
@@ -499,6 +521,53 @@ class VolumeMixerManager private constructor(context: Context) {
     fun setBackgroundServiceEnabled(enabled: Boolean) {
         scope.launch {
             repository.setBackgroundServiceEnabled(enabled)
+        }
+    }
+
+    fun setFloatingOverlayEnabled(enabled: Boolean) {
+        scope.launch(Dispatchers.IO) {
+            try {
+                repository.setFloatingOverlayEnabled(enabled)
+            } catch (t: Throwable) {
+                Log.e(TAG, "Failed to persist floating overlay state", t)
+            }
+        }
+        // The overlay is hosted by the foreground service, so make sure it is running.
+        if (enabled) {
+            setBackgroundServiceEnabled(true)
+        }
+    }
+
+    fun refreshMasterVolume() {
+        val service = mixerService ?: return
+        val generation = masterVolumeGeneration
+        scope.launch(Dispatchers.IO) {
+            try {
+                val max = service.masterMaxVolume.coerceAtLeast(1)
+                val current = service.masterVolume.coerceIn(0, max)
+                _masterMaxVolume.value = max
+                // Don't let a slow read overwrite a slider value the user just changed.
+                if (masterVolumeGeneration == generation) {
+                    _masterVolume.value = current
+                }
+            } catch (t: Throwable) {
+                Log.d(TAG, "refreshMasterVolume failed: ${t.message}")
+            }
+        }
+    }
+
+    fun setMasterVolume(index: Int) {
+        masterVolumeGeneration++
+        val clamped = index.coerceIn(0, _masterMaxVolume.value.coerceAtLeast(1))
+        _masterVolume.value = clamped
+
+        val service = mixerService ?: return
+        scope.launch(volumeWriteDispatcher) {
+            try {
+                service.setMasterVolume(clamped)
+            } catch (t: Throwable) {
+                Log.e(TAG, "Failed to set master volume", t)
+            }
         }
     }
 

@@ -1,9 +1,11 @@
 package com.mahirxspencer.pixelvolumemixer
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -69,6 +71,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.drawable.toBitmap
+import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mahirxspencer.pixelvolumemixer.ui.theme.PixelVolumeMixerTheme
 import kotlin.math.roundToInt
@@ -92,7 +95,8 @@ class MainActivity : ComponentActivity() {
                     onSetAllowOverlap = viewModel::setAllowOverlap,
                     onAddAppToSaved = viewModel::addAppToSaved,
                     onRemoveSavedApp = viewModel::removeSavedApp,
-                    onToggleBackgroundService = viewModel::setBackgroundServiceEnabled
+                    onToggleBackgroundService = viewModel::setBackgroundServiceEnabled,
+                    onToggleFloatingOverlay = viewModel::setFloatingOverlayEnabled
                 )
             }
         }
@@ -110,7 +114,8 @@ fun VolumeMixerScreen(
     onSetAllowOverlap: (packageName: String, allow: Boolean) -> Unit,
     onAddAppToSaved: (packageName: String, initialVolume: Float) -> Unit,
     onRemoveSavedApp: (packageName: String) -> Unit,
-    onToggleBackgroundService: (Boolean) -> Unit
+    onToggleBackgroundService: (Boolean) -> Unit,
+    onToggleFloatingOverlay: (Boolean) -> Unit
 ) {
     val context = LocalContext.current
     var showAppPicker by remember { mutableStateOf(false) }
@@ -136,6 +141,39 @@ fun VolumeMixerScreen(
             }
         } else {
             onToggleBackgroundService(enabled)
+        }
+    }
+
+    val overlayPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) {
+        if (Settings.canDrawOverlays(context)) {
+            onToggleFloatingOverlay(true)
+        }
+    }
+
+    val handleToggleFloatingOverlay: (Boolean) -> Unit = { enabled ->
+        when {
+            !enabled -> onToggleFloatingOverlay(false)
+            Settings.canDrawOverlays(context) -> onToggleFloatingOverlay(true)
+            else -> {
+                // Send the user straight to this app's "Display over other apps" screen.
+                val permissionIntent = Intent(
+                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    "package:${context.packageName}".toUri()
+                )
+                try {
+                    overlayPermissionLauncher.launch(permissionIntent)
+                } catch (_: Throwable) {
+                    try {
+                        overlayPermissionLauncher.launch(
+                            Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION)
+                        )
+                    } catch (_: Throwable) {
+                        // Device has no overlay settings screen; leave the toggle off.
+                    }
+                }
+            }
         }
     }
 
@@ -202,6 +240,14 @@ fun VolumeMixerScreen(
                     BackgroundServiceCard(
                         isEnabled = uiState.isBackgroundServiceEnabled,
                         onToggle = handleToggleBackgroundService
+                    )
+                }
+
+                item(key = "floating_overlay_toggle") {
+                    FloatingOverlayCard(
+                        isEnabled = uiState.isFloatingOverlayEnabled,
+                        hasPermission = Settings.canDrawOverlays(context),
+                        onToggle = handleToggleFloatingOverlay
                     )
                 }
 
@@ -920,6 +966,76 @@ private fun BackgroundServiceCard(
                         "Enforcing volume levels in background and track changes"
                     } else {
                         "Disabled • Sliders only active when app is open"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            Switch(
+                checked = isEnabled,
+                onCheckedChange = onToggle
+            )
+        }
+    }
+}
+
+@Composable
+private fun FloatingOverlayCard(
+    isEnabled: Boolean,
+    hasPermission: Boolean,
+    onToggle: (Boolean) -> Unit
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+        )
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(
+                        if (isEnabled) {
+                            MaterialTheme.colorScheme.primaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainerHighest
+                        }
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_tune),
+                    contentDescription = null,
+                    tint = if (isEnabled) {
+                        MaterialTheme.colorScheme.onPrimaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Floating Edge Overlay",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    text = when {
+                        isEnabled -> "Edge pill active • tap it for the quick mixer"
+                        !hasPermission -> "Needs \"Display over other apps\" permission"
+                        else -> "Quick mixer over Chrome without pausing video"
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant

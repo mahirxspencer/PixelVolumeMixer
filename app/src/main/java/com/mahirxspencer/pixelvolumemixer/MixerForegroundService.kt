@@ -10,6 +10,7 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import android.provider.Settings
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import kotlinx.coroutines.CoroutineScope
@@ -24,11 +25,13 @@ class MixerForegroundService : Service() {
     private val serviceScope = CoroutineScope(Dispatchers.Main + SupervisorJob())
     private lateinit var notificationManager: NotificationManager
     private lateinit var mixerManager: VolumeMixerManager
+    private lateinit var overlayController: OverlayController
 
     override fun onCreate() {
         super.onCreate()
         notificationManager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
         mixerManager = VolumeMixerManager.getInstance(applicationContext)
+        overlayController = OverlayController(applicationContext)
 
         createNotificationChannel()
         val initialNotification = buildNotification("Maintaining per-app volume mixer in the background")
@@ -60,6 +63,18 @@ class MixerForegroundService : Service() {
                 updateNotification(text)
             }
         }
+
+        // Host the floating edge handle while the service is alive. Using the service keeps
+        // the overlay available across Chrome/YouTube without ever pausing the activity.
+        serviceScope.launch {
+            mixerManager.isFloatingOverlayEnabled.collectLatest { enabled ->
+                if (enabled && Settings.canDrawOverlays(this@MixerForegroundService)) {
+                    overlayController.show()
+                } else {
+                    overlayController.hide()
+                }
+            }
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -74,8 +89,13 @@ class MixerForegroundService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
-        super.onDestroy()
+        try {
+            overlayController.destroy()
+        } catch (t: Throwable) {
+            Log.d(TAG, "Overlay cleanup ignored: ${t.message}")
+        }
         serviceScope.cancel()
+        super.onDestroy()
         Log.d(TAG, "MixerForegroundService destroyed")
     }
 

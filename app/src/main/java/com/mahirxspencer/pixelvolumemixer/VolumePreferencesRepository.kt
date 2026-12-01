@@ -140,12 +140,19 @@ class VolumePreferencesRepository private constructor(context: Context) {
         }
     }
 
+    suspend fun setFloatingOverlayEnabled(enabled: Boolean) {
+        dataStore.edit { preferences ->
+            preferences[KEY_FLOATING_OVERLAY_ENABLED] = enabled
+        }
+    }
+
     companion object {
         private const val PREFIX_VOLUME = "pkg_vol_"
         private const val PREFIX_MUTE = "pkg_mute_"
         private const val PREFIX_EXPLICIT_SAVED = "pkg_saved_"
         private const val PREFIX_ALLOW_OVERLAP = "pkg_overlap_"
         private val KEY_BACKGROUND_SERVICE_ENABLED = booleanPreferencesKey("key_background_service_enabled")
+        private val KEY_FLOATING_OVERLAY_ENABLED = booleanPreferencesKey("key_floating_overlay_enabled")
 
         @Volatile
         private var INSTANCE: VolumePreferencesRepository? = null

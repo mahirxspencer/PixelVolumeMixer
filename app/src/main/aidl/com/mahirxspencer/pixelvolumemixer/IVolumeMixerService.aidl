@@ -13,4 +13,9 @@ interface IVolumeMixerService {
     void unregisterCallback(IVolumeMixerCallback callback) = 5;
     boolean setIgnoreAudioFocus(String packageName, boolean ignore) = 6;
     boolean isAudioFocusIgnored(String packageName) = 7;
+
+    // Master media stream volume (STREAM_MUSIC) inspected/changed from the shell UID
+    int getMasterVolume() = 8;
+    int getMasterMaxVolume() = 9;
+    void setMasterVolume(int index) = 10;
 }

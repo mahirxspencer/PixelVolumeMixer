@@ -33,6 +33,7 @@ data class VolumeMixerUiState(
     val savedAppVolumes: List<SavedAppVolumeItem> = emptyList(),
     val launchableApps: List<InstalledAppInfo> = emptyList(),
     val isBackgroundServiceEnabled: Boolean = true,
+    val isFloatingOverlayEnabled: Boolean = false,
     val shizukuApiVersion: Int? = null,
     val errorMessage: String? = null,
 ) {
@@ -47,6 +48,13 @@ private data class CombinedMixerData(
     val playing: List<AppVolumeItem>,
     val saved: List<SavedAppVolumeItem>,
     val launchable: List<InstalledAppInfo>,
+)
+
+private data class SecondaryMixerData(
+    val backgroundServiceEnabled: Boolean,
+    val floatingOverlayEnabled: Boolean,
+    val apiVersion: Int?,
+    val error: String?,
 )
 
 class VolumeMixerViewModel(application: Application) : AndroidViewModel(application) {
@@ -64,24 +72,26 @@ class VolumeMixerViewModel(application: Application) : AndroidViewModel(applicat
 
     private val secondaryFlow = combine(
         mixerManager.isBackgroundServiceEnabled,
+        mixerManager.isFloatingOverlayEnabled,
         mixerManager.shizukuApiVersion,
         mixerManager.errorMessage
-    ) { fgs, apiVer, error ->
-        Triple(fgs, apiVer, error)
+    ) { fgs, overlay, apiVer, error ->
+        SecondaryMixerData(fgs, overlay, apiVer, error)
     }
 
     val uiState: StateFlow<VolumeMixerUiState> = combine(
         primaryFlow,
         secondaryFlow
-    ) { primary, (fgsEnabled, apiVersion, error) ->
+    ) { primary, secondary ->
         VolumeMixerUiState(
             shizukuStatus = primary.status,
             nowPlayingApps = primary.playing,
             savedAppVolumes = primary.saved,
             launchableApps = primary.launchable,
-            isBackgroundServiceEnabled = fgsEnabled,
-            shizukuApiVersion = apiVersion,
-            errorMessage = error
+            isBackgroundServiceEnabled = secondary.backgroundServiceEnabled,
+            isFloatingOverlayEnabled = secondary.floatingOverlayEnabled,
+            shizukuApiVersion = secondary.apiVersion,
+            errorMessage = secondary.error
         )
     }.stateIn(
         scope = viewModelScope,
@@ -119,5 +129,9 @@ class VolumeMixerViewModel(application: Application) : AndroidViewModel(applicat
 
     fun setBackgroundServiceEnabled(enabled: Boolean) {
         mixerManager.setBackgroundServiceEnabled(enabled)
+    }
+
+    fun setFloatingOverlayEnabled(enabled: Boolean) {
+        mixerManager.setFloatingOverlayEnabled(enabled)
     }
 }
