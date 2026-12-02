@@ -193,6 +193,12 @@ class OverlayController(private val context: Context) {
         }
 
         val root = FrameLayout(context).apply {
+            // This window has no Activity, so nothing above it supplies view-tree owners. Compose
+            // resolves its recomposer through the window's root view and throws
+            // "ViewTreeLifecycleOwner not found" if the owner is only on the ComposeView, so tag
+            // both the root and the ComposeView.
+            setViewTreeLifecycleOwner(owner)
+            setViewTreeSavedStateRegistryOwner(owner)
             addView(
                 composeView,
                 FrameLayout.LayoutParams(

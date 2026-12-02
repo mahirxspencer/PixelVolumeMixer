@@ -226,6 +226,12 @@ Note: `.idea/` is untracked+ignored; there are example `ExampleUnitTest.kt` /
 
 ## 8. Verification status
 
+- **2026-12-02 (crash report):** the user's logcat showed a FATAL
+  `IllegalStateException: ViewTreeLifecycleOwner not found from
+  android.widget.FrameLayout` from `WindowRecomposer_androidKt` while the overlay window was
+  attaching. The overlay root view now gets the owners too (see §10). Re-verified with
+  `./gradlew assembleDebug` ✅; the runtime re-check is still pending — no device/emulator is
+  attached and `emulator -list-avds` is empty on this machine.
 - **2026-12-02:** the §10 fixes listed below were verified with
   `./gradlew assembleDebug` ✅ and `./gradlew lintDebug` ✅ (no new warnings).
   Their runtime behaviour on a device is **not** verified — no device/emulator was
@@ -272,6 +278,9 @@ Note: `.idea/` is untracked+ignored; there are example `ExampleUnitTest.kt` /
   of silently writing a local-only no-op.
 - Master slider range is seeded from `AudioManager` instead of a default of 25.
 - Rotation / density changes re-apply the overlay geometry immediately.
+- The overlay window no longer crashes with `ViewTreeLifecycleOwner not found from
+  android.widget.FrameLayout` when the pill is added: the window's root `FrameLayout` carries
+  the view-tree lifecycle / saved-state owners in addition to the `ComposeView`.
 
 ### Still open
 
