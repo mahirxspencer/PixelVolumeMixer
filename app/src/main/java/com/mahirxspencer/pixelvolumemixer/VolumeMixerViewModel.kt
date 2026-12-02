@@ -34,6 +34,7 @@ data class VolumeMixerUiState(
     val launchableApps: List<InstalledAppInfo> = emptyList(),
     val isBackgroundServiceEnabled: Boolean = true,
     val isFloatingOverlayEnabled: Boolean = false,
+    val isMasterVolumeAvailable: Boolean = false,
     val shizukuApiVersion: Int? = null,
     val errorMessage: String? = null,
 ) {
@@ -53,6 +54,7 @@ private data class CombinedMixerData(
 private data class SecondaryMixerData(
     val backgroundServiceEnabled: Boolean,
     val floatingOverlayEnabled: Boolean,
+    val masterVolumeAvailable: Boolean,
     val apiVersion: Int?,
     val error: String?,
 )
@@ -74,9 +76,10 @@ class VolumeMixerViewModel(application: Application) : AndroidViewModel(applicat
         mixerManager.isBackgroundServiceEnabled,
         mixerManager.isFloatingOverlayEnabled,
         mixerManager.shizukuApiVersion,
-        mixerManager.errorMessage
-    ) { fgs, overlay, apiVer, error ->
-        SecondaryMixerData(fgs, overlay, apiVer, error)
+        mixerManager.errorMessage,
+        mixerManager.isMasterVolumeAvailable
+    ) { fgs, overlay, apiVer, error, masterAvailable ->
+        SecondaryMixerData(fgs, overlay, masterAvailable, apiVer, error)
     }
 
     val uiState: StateFlow<VolumeMixerUiState> = combine(
@@ -90,6 +93,7 @@ class VolumeMixerViewModel(application: Application) : AndroidViewModel(applicat
             launchableApps = primary.launchable,
             isBackgroundServiceEnabled = secondary.backgroundServiceEnabled,
             isFloatingOverlayEnabled = secondary.floatingOverlayEnabled,
+            isMasterVolumeAvailable = secondary.masterVolumeAvailable,
             shizukuApiVersion = secondary.apiVersion,
             errorMessage = secondary.error
         )

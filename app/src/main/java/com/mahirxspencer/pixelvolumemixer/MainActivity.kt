@@ -235,19 +235,22 @@ fun VolumeMixerScreen(
                 )
             }
 
+            // The overlay needs the overlay permission plus the foreground service, not a live
+            // Shizuku connection, so this card stays reachable while Shizuku is off.
+            item(key = "floating_overlay_toggle") {
+                FloatingOverlayCard(
+                    isEnabled = uiState.isFloatingOverlayEnabled,
+                    hasPermission = Settings.canDrawOverlays(context),
+                    mixerConnected = uiState.shizukuStatus == ShizukuConnectionStatus.CONNECTED,
+                    onToggle = handleToggleFloatingOverlay
+                )
+            }
+
             if (uiState.shizukuStatus == ShizukuConnectionStatus.CONNECTED) {
                 item(key = "background_service_toggle") {
                     BackgroundServiceCard(
                         isEnabled = uiState.isBackgroundServiceEnabled,
                         onToggle = handleToggleBackgroundService
-                    )
-                }
-
-                item(key = "floating_overlay_toggle") {
-                    FloatingOverlayCard(
-                        isEnabled = uiState.isFloatingOverlayEnabled,
-                        hasPermission = Settings.canDrawOverlays(context),
-                        onToggle = handleToggleFloatingOverlay
                     )
                 }
 
@@ -984,6 +987,7 @@ private fun BackgroundServiceCard(
 private fun FloatingOverlayCard(
     isEnabled: Boolean,
     hasPermission: Boolean,
+    mixerConnected: Boolean,
     onToggle: (Boolean) -> Unit
 ) {
     Card(
@@ -1033,9 +1037,11 @@ private fun FloatingOverlayCard(
                 )
                 Text(
                     text = when {
-                        isEnabled -> "Edge pill active • tap it for the quick mixer"
-                        !hasPermission -> "Needs \"Display over other apps\" permission"
-                        else -> "Quick mixer over Chrome without pausing video"
+                        !isEnabled && !hasPermission -> "Needs \"Display over other apps\" permission"
+                        !isEnabled -> "Quick mixer over Chrome without pausing video"
+                        !hasPermission -> "Enabled • grant \"Display over other apps\" to show it"
+                        !mixerConnected -> "Enabled • pill appears once Shizuku connects"
+                        else -> "Edge pill active • tap it for the quick mixer"
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant

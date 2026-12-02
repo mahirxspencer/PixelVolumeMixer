@@ -1,0 +1,282 @@
+# PixelVolumeMixer — AI Agent Handoff Context
+
+Use this document as the full context for any model/agent taking over development.
+Last updated: 2026-12-02. Base: `origin/master` @ `f831771` (pushed); the §10 fixes are in
+the working tree, uncommitted.
+
+---
+
+## 1. What this app is
+
+Android app (Kotlin + Jetpack Compose, Material 3) for Google Pixel 9 (Android 15/16/17 era).
+It provides **rootless simultaneous per-app media volume control** via **Shizuku**:
+
+- Inspects all active audio streams from a privileged `shell` (UID 2000) process.
+- Scales per-app playback volume with `PlayerProxy.setVolume()` — not stream volumes.
+- Lets apps mix/overlap audio by disabling `TAKE_AUDIO_FOCUS` via `cmd appops`.
+- Provides a floating edge overlay quick-mixer that never pauses the app underneath.
+
+- applicationId: `com.mahirxspencer.pixelvolumemixer`
+- minSdk 29, targetSdk 35, compileSdk 37
+- Kotlin 2.2.10, AGP 9.5.3, Gradle wrapper 9.6.0 (JDK 25 toolchain pinned in
+  `gradle/gradle-daemon-jvm.properties`), Compose BOM 2026.02.01, Material 3,
+  Shizuku api/provider 13.1.5, datastore-preferences 1.1.3, hiddenapibypass 6.1.
+- `gradle/local.properties` (git-ignored) points the SDK at
+  `C:\Users\mahir\AppData\Local\Android\Sdk` — recreate if missing.
+
+---
+
+## 2. IMMUTABLE ARCHITECTURAL RULES (do not violate)
+
+1. **NEVER** move `AudioPlaybackConfiguration` / `PlayerProxy` calls out of the
+   privileged `VolumeUserService` (shell UID) process, and **NEVER** replace the
+   per-app mixer with `MediaProjection`, `IPlayer.aidl`, or
+   `AudioManager.setStreamVolume()`.
+   Unprivileged `AudioManager` returns `anonymizedCopy()` configs with
+   `uid = -1` / null — that is why the privileged process is required.
+2. **NEVER** add `org.lsposed.hiddenapibypass` outside `VolumeUserService` and
+   **NEVER** break the `@Keep class VolumeUserService @Keep constructor(context: Context)`.
+3. **NEVER** use a translucent `Activity` as a floating mixer overlay. It was
+   tested and it pauses Chrome (`onPause()`), killing HTML5/YouTube video.
+   Overlays must be `WindowManager` windows with `FLAG_NOT_FOCUSABLE`.
+
+---
+
+## 3. Core (already verified working by the user on a Pixel 9 emulator)
+
+### Shizuku `VolumeUserService` — `VolumeUserService.kt` (runs as shell UID 2000)
+- Custom AIDL `IVolumeMixerService` (see §5). Binds via `Shizuku.bindUserService`
+  from `VolumeMixerManager` with `version(4)` (bump **every time the AIDL changes**,
+  otherwise Shizuku may reuse a stale process).
+- Uses `HiddenApiBypass.addHiddenApiExemptions` for
+  `Landroid/media/AudioPlaybackConfiguration;` and `Landroid/media/PlayerProxy;`
+  (ONLY here).
+- Reflection: `AudioPlaybackConfiguration.getClientUid/getPlayerProxy/getPlayerState`
+  and `android.media.PlayerProxy.setVolume(float)` (all in `try/catch (Throwable)`).
+- `AudioPlaybackCallback` re-applies stored presets on new/restarted players.
+- **Perceptual curve `v * v` applied in exactly ONE place**:
+  `VolumeUserService.applyVolumeToConfig()` before `PlayerProxy.setVolume()`.
+- Groups players by UID; maps UID → package via `PackageManager.getPackagesForUid`.
+- Ignores UIDs < 10000 and a system-package exclusion list.
+- Audio-focus bypass: `cmd appops set <pkg> TAKE_AUDIO_FOCUS ignore|default`
+  (validated with a regex), and `cmd appops get ...` to query.
+- `RemoteCallbackList<IVolumeMixerCallback>` broadcasts `List<ActiveAudioApp>`
+  (parcelable: uid, packageName, appName, activePlayerCount) to all app processes.
+- `destroy() = 16777114` (Shizuku lifecycle txn id) kills the process.
+
+### App-side orchestration
+- `VolumeMixerManager` (app-process singleton): Shizuku binder/permission handling,
+  UserService binding/rebind, preset sync into the UserService on connect,
+  `StateFlow`s (`shizukuStatus`, `nowPlayingApps`, `savedAppVolumes`,
+  `launchableApps`, `masterVolume`, `masterMaxVolume`, `isBackgroundServiceEnabled`,
+  `isFloatingOverlayEnabled`), and all volume/mute/overlap mutations
+  (optimistic local update → DataStore write → privileged call on
+  `Dispatchers.IO.limitedParallelism(1)`).
+- `VolumeMixerViewModel` combines the manager flows into `VolumeMixerUiState`.
+- `VolumePreferencesRepository` (DataStore `volume_mixer_prefs`):
+  - Per-app keys: `pkg_vol_<pkg>` (Float), `pkg_mute_<pkg>` (Bool),
+    `pkg_saved_<pkg>` (Bool = explicitly saved), `pkg_overlap_<pkg>` (Bool).
+  - Globals: `key_background_service_enabled` (default true),
+    `key_floating_overlay_enabled` (default false).
+- `InstalledAppsRepository`: launchable apps via
+  `<queries>` MAIN/LAUNCHER intent (**no** `QUERY_ALL_PACKAGES`).
+- UI (`MainActivity.kt`, single-Activity Compose): Shizuku status card,
+  Background service card, **Floating Edge Overlay card**, Now Playing section,
+  Saved App Volumes section (with per-app "Allow Overlap / Mixing" switch),
+  searchable "+ Add App" bottom-sheet picker.
+
+### Foreground service — `MixerForegroundService.kt`
+- `foregroundServiceType="specialUse"` +
+  `PROPERTY_SPECIAL_USE_FGS_SUBTYPE` (manifest), `START_STICKY`.
+- Channel `channel_pixel_volume_mixer`, id `4040`, "Stop" action
+  (`...ACTION_STOP_SERVICE`), content intent → `MainActivity`
+  (`FLAG_ACTIVITY_SINGLE_TOP or FLAG_ACTIVITY_CLEAR_TOP`).
+- **Hosts the overlay** (§4) and keeps the Shizuku UserService alive.
+- Started by `VolumeMixerManager` when Shizuku is connected && background enabled;
+  enabling the overlay also force-enables the background service.
+
+---
+
+## 4. Overlay system (current feature, latest commit)
+
+`OverlayController.kt` — pure `WindowManager` + `ComposeView`, no Activity:
+
+- **State 1 — collapsed edge pill:** visible 8.dp × 64.dp semi-transparent
+  Material You pill (primary @ 72% alpha) docked to the right edge; the window is
+  24.dp wide so it is easy to grab. Vertical drag along the edge
+  (`detectDragGestures`), tap-to-expand (`detectTapGestures`) — tap and drag are
+  distinguished by Compose gesture consumption.
+- **State 2 — expanded quick-mixer card:** ~330.dp Material 3 `Surface`
+  (surfaceContainerHigh, tonal/shadow elevation) with:
+  - Master media volume slider + percent (privileged, see below)
+  - Now Playing app sliders + mute toggles (from manager `nowPlayingApps`)
+  - "All Apps" button → `MainActivity` (`NEW_TASK | SINGLE_TOP`)
+  - Collapse button.
+- Window params: `TYPE_APPLICATION_OVERLAY`, `PixelFormat.TRANSLUCENT`,
+  `FLAG_NOT_FOCUSABLE | FLAG_NOT_TOUCH_MODAL | FLAG_LAYOUT_IN_SCREEN |
+  FLAG_WATCH_OUTSIDE_TOUCH | FLAG_HARDWARE_ACCELERATED`,
+  `gravity = TOP or END`, `layoutInDisplayCutoutMode = SHORT_EDGES`.
+  Chrome/YouTube stays `RESUMED` because the window never takes focus.
+- `MotionEvent.ACTION_OUTSIDE` on the root `FrameLayout` collapses the card
+  without interrupting the app underneath.
+- **Compose lifecycle inside `WindowManager`:** custom
+  `OverlayViewTreeOwner : LifecycleOwner, SavedStateRegistryOwner`
+  (`LifecycleRegistry` + `SavedStateRegistryController`, `performRestore(null)`
+  before `CREATED`), attached with
+  `androidx.lifecycle.setViewTreeLifecycleOwner` /
+  `androidx.savedstate.setViewTreeSavedStateRegistryOwner`
+  (lifecycle 2.9.x/savedstate 1.3.x — use the **extension functions**,
+  the old `ViewTreeLifecycleOwner.set(...)` Java class is hidden).
+  Sequence: `onCreate()` → `addView()` → `onStart()`/`onResume()`;
+  `onDestroy()` after `removeView()`. `LocalLifecycleOwner` is also provided
+  explicitly in the composition; `viewModel()` is never used in the overlay.
+- Positioning: y clamped to `statusBarInset + 4dp .. screenHeight -
+  navigationInset - height - 4dp` (uses `WindowMetrics` on API 30+, dp fallbacks on 29).
+  `refreshMasterVolume()`/`refreshActiveApps()` are called on show/expand.
+- Permission + layout robustness: `OverlayController` exposes a single
+  `setEnabled(Boolean)` entry point (called by the FGS) that reconciles the window
+  against **both** the pref and `Settings.canDrawOverlays()`, watches
+  `AppOpsManager.OPSTR_SYSTEM_ALERT_WINDOW` so a revoked permission hides the pill
+  immediately (and a later grant re-shows it), re-checks on expand, and re-applies
+  its geometry on `ComponentCallbacks.onConfigurationChanged` via `relayout()`.
+- Hosted by `MixerForegroundService` (created in its `onCreate`, destroyed in
+  `onDestroy`); shows only when overlay pref enabled **and**
+  `Settings.canDrawOverlays()` passes. Enabling the toggle from MainActivity:
+  permission check → `ACTION_MANAGE_OVERLAY_PERMISSION` with
+  `package:<applicationId>` URI (fallback to generic page) → enable on grant.
+
+### Master volume (privileged)
+- AIDL: `getMasterVolume()=8`, `getMasterMaxVolume()=9`, `setMasterVolume(int)=10`
+  → `AudioManager.get/setStreamVolume(STREAM_MUSIC)` inside `VolumeUserService`.
+- `VolumeMixerManager.refreshMasterVolume()` has a `@Volatile
+  masterVolumeGeneration` guard so a slow binder read can't overwrite a slider
+  value the user just dragged. `startMasterVolumeSync()` polls it every 1.5 s while
+  bound so hardware volume keys are reflected (there is no public volume-changed
+  callback); `isMasterVolumeAvailable` is true only once the UserService is bound,
+  and the slider range is seeded from a local `AudioManager`
+  (`getStreamMaxVolume(STREAM_MUSIC)` — read only; writes stay privileged) instead
+  of a hardcoded 25.
+
+---
+
+## 5. AIDL contract (`app/src/main/aidl/...`)
+
+```
+interface IVolumeMixerService {
+    void destroy() = 16777114;                       // Shizuku lifecycle
+    List<ActiveAudioApp> getActiveAudioApps() = 1;
+    void setUidVolume(int uid, float volume) = 2;
+    void setPackageVolume(String packageName, float volume) = 3;
+    void registerCallback(IVolumeMixerCallback callback) = 4;
+    void unregisterCallback(IVolumeMixerCallback callback) = 5;
+    boolean setIgnoreAudioFocus(String packageName, boolean ignore) = 6;
+    boolean isAudioFocusIgnored(String packageName) = 7;
+    int getMasterVolume() = 8;
+    int getMasterMaxVolume() = 9;
+    void setMasterVolume(int index) = 10;
+}
+interface IVolumeMixerCallback { oneway void onActiveAudioAppsChanged(in List<ActiveAudioApp> apps); }
+parcelable ActiveAudioApp;
+```
+
+Keep txn ids stable; **bump `userServiceArgs.version(...)` in `VolumeMixerManager`
+whenever this AIDL changes** (currently `4`).
+`app/src/main/keepRules/rules.keep` keeps `VolumeUserService.<init>(Context)`,
+the AIDL stubs, and `ActiveAudioApp` (AGP auto-picks up `src/main/keepRules`).
+
+---
+
+## 6. File map
+
+```
+app/src/main/java/com/mahirxspencer/pixelvolumemixer/
+  MainActivity.kt                 Compose UI (status/service/overlay cards, mixer lists, app picker)
+  MixerForegroundService.kt       FGS hosting UserService binding + OverlayController
+  OverlayController.kt            two-state WindowManager overlay (pill + quick-mixer card)
+  VolumeMixerManager.kt           Shizuku binding + all privileged calls + flows
+  VolumeMixerViewModel.kt         UiState + ShizukuConnectionStatus enum + AppVolumeItem
+  VolumeUserService.kt            privileged shell-UID service (AIDL impl, reflection)
+  VolumePreferencesRepository.kt  DataStore (presets, background toggle, overlay toggle)
+  InstalledAppsRepository.kt      launchable apps for the picker
+  InstalledAppInfo.kt             picker row model
+  ActiveAudioApp.kt               Parcelable payload across AIDL
+  SavedAppVolumeItem.kt           saved-app row model
+  ui/theme/*                      Material You theme (dynamic color on 12+)
+app/src/main/aidl/...              IVolumeMixerService / IVolumeMixerCallback / ActiveAudioApp
+app/src/main/keepRules/rules.keep  R8 keep rules for UserService + AIDL stubs
+.gitignore                         comprehensive (build/, .idea/, local.properties, apks, ...)
+local.properties                   SDK path (ignored; recreate per machine)
+```
+
+Note: `.idea/` is untracked+ignored; there are example `ExampleUnitTest.kt` /
+`ExampleInstrumentedTest.kt` placeholders in the standard template locations.
+
+---
+
+## 7. Git / environment state
+
+- Remote: `https://github.com/mahirxspencer/PixelVolumeMixer.git`, branch `master`.
+- Last commit pushed: `f831771` "Add non-pausing floating edge overlay"
+  (overlay, permission toggle, master-volume AIDL, cleanup, .gitignore).
+- Working tree clean; `.idea/` removed from index (files still on disk, ignored).
+- Windows dev machine; the OpenCode shell (pwsh) occasionally fails to spawn with
+  "Access is denied" — simply retry the command if that happens.
+
+---
+
+## 8. Verification status
+
+- **2026-12-02:** the §10 fixes listed below were verified with
+  `./gradlew assembleDebug` ✅ and `./gradlew lintDebug` ✅ (no new warnings).
+  Their runtime behaviour on a device is **not** verified — no device/emulator was
+  attached.
+
+- `./gradlew assembleDebug` ✅ (APK: `app/build/outputs/apk/debug/app-debug.apk`)
+- `./gradlew lintDebug` ✅ (remaining warnings are pre-existing: OldTargetApi,
+  PrivateApi reflection in UserService, unused template colors, dependency bumps)
+- `./gradlew testDebugUnitTest` ✅ (template tests only)
+- **Runtime overlay behavior has NOT been executed by the previous agent**
+  (no device/emulator was attached). The user must re-verify on a Pixel 9
+  emulator per §9. The underlying mixer core was previously verified working.
+
+---
+
+## 9. Emulator test recipe (Pixel 9 AVD, API 35 "Google APIs" — no Play)
+
+1. Install Shizuku APK; enable Developer options + **Wireless debugging**.
+2. Start Shizuku: `adb shell sh /sdcard/Android/data/moe.shizuku.privileged.api/start.sh`
+   (re-run after every emulator reboot).
+3. Install app (Run ▶ or `adb install app\build\outputs\apk\debug\app-debug.apk`).
+4. In-app: grant Shizuku permission → enable Background Mixer Service →
+   enable Floating Edge Overlay → grant "Display over other apps" in the opened
+   settings page (or `adb shell appops set com.mahirxspencer.pixelvolumemixer SYSTEM_ALERT_WINDOW allow`).
+5. Play YouTube in Chrome, then verify: pill drag; tap-to-expand; master slider
+   moves emulator media volume (`adb shell media volume --stream 3 --get`);
+   app slider/mute changes volume; outside tap collapses the card; Chrome stays
+   `RESUMED` and never pauses; "All Apps" opens MainActivity.
+6. Tip: switch the emulator to 3-button navigation — the 24dp edge handle sits
+   where the gesture-nav back swipe lives.
+
+---
+
+## 10. Known limitations / suggested next steps
+
+### Fixed on 2026-12-02
+
+- Overlay permission revocation is now actively detected (app-op watcher above).
+- The Floating Edge Overlay card is always rendered in MainActivity — it only needs
+  the overlay permission + the FGS, not a live Shizuku connection — and its copy
+  says when the pill will actually appear.
+- Master volume follows hardware volume keys (`startMasterVolumeSync()`); the overlay
+  slider is disabled with "Waiting for the mixer service…" while unavailable instead
+  of silently writing a local-only no-op.
+- Master slider range is seeded from `AudioManager` instead of a default of 25.
+- Rotation / density changes re-apply the overlay geometry immediately.
+
+### Still open
+
+- Overlay appears only while the FGS is alive; if the user disables the
+  Background Mixer Service the overlay disappears (pref stays on and returns
+  when the service restarts).
+- Possible UX work: master mute toggle, app icons in overlay rows, animation on
+  expand/collapse, hiding overlay on lock screen.

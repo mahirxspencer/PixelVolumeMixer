@@ -10,7 +10,6 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
-import android.provider.Settings
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import kotlinx.coroutines.CoroutineScope
@@ -68,11 +67,9 @@ class MixerForegroundService : Service() {
         // the overlay available across Chrome/YouTube without ever pausing the activity.
         serviceScope.launch {
             mixerManager.isFloatingOverlayEnabled.collectLatest { enabled ->
-                if (enabled && Settings.canDrawOverlays(this@MixerForegroundService)) {
-                    overlayController.show()
-                } else {
-                    overlayController.hide()
-                }
+                // The controller re-checks the overlay permission itself and reacts when it is
+                // revoked or granted while this service is alive.
+                overlayController.setEnabled(enabled)
             }
         }
     }

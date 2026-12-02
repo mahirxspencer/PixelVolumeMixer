@@ -4,11 +4,14 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.ServiceConnection
 import android.content.pm.PackageManager
+import android.media.AudioManager
 import android.os.IBinder
 import android.util.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -16,6 +19,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import rikka.shizuku.Shizuku
 import java.util.concurrent.ConcurrentHashMap
@@ -59,12 +63,35 @@ class VolumeMixerManager private constructor(context: Context) {
     val isFloatingOverlayEnabled: StateFlow<Boolean> = repository.isFloatingOverlayEnabled
         .stateIn(scope, SharingStarted.Eagerly, false)
 
+    // Local AudioManager: only used to seed the master slider with a truthful range before the
+    // privileged UserService is bound. Every STREAM_MUSIC write stays in VolumeUserService.
+    private val localAudioManager =
+        applicationContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+
     // Master STREAM_MUSIC volume, read/written through the privileged UserService.
-    private val _masterVolume = MutableStateFlow(0)
+    private val _masterVolume = MutableStateFlow(
+        try {
+            localAudioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+        } catch (_: Throwable) {
+            0
+        }
+    )
     val masterVolume: StateFlow<Int> = _masterVolume.asStateFlow()
 
-    private val _masterMaxVolume = MutableStateFlow(25)
+    private val _masterMaxVolume = MutableStateFlow(
+        try {
+            localAudioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+        } catch (_: Throwable) {
+            25
+        }
+    )
     val masterMaxVolume: StateFlow<Int> = _masterMaxVolume.asStateFlow()
+
+    /** False until the privileged UserService is bound and can actually move STREAM_MUSIC. */
+    private val _isMasterVolumeAvailable = MutableStateFlow(false)
+    val isMasterVolumeAvailable: StateFlow<Boolean> = _isMasterVolumeAvailable.asStateFlow()
+
+    private var masterVolumeSyncJob: Job? = null
 
     @Volatile
     private var masterVolumeGeneration = 0
@@ -112,6 +139,8 @@ class VolumeMixerManager private constructor(context: Context) {
             val service = IVolumeMixerService.Stub.asInterface(binder)
             mixerService = service
             isBound = true
+            _isMasterVolumeAvailable.value = true
+            startMasterVolumeSync()
 
             scope.launch(Dispatchers.IO) {
                 try {
@@ -171,6 +200,8 @@ class VolumeMixerManager private constructor(context: Context) {
         override fun onServiceDisconnected(name: ComponentName?) {
             isBound = false
             mixerService = null
+            _isMasterVolumeAvailable.value = false
+            stopMasterVolumeSync()
             if (!isBinding) {
                 _shizukuStatus.value = ShizukuConnectionStatus.DISCONNECTED
                 _rawActiveApps.value = emptyList()
@@ -190,6 +221,8 @@ class VolumeMixerManager private constructor(context: Context) {
         isBinding = false
         isBound = false
         mixerService = null
+        _isMasterVolumeAvailable.value = false
+        stopMasterVolumeSync()
         _shizukuStatus.value = ShizukuConnectionStatus.WAITING_FOR_SHIZUKU
         _shizukuApiVersion.value = null
         _rawActiveApps.value = emptyList()
@@ -538,6 +571,26 @@ class VolumeMixerManager private constructor(context: Context) {
         }
     }
 
+    /**
+     * Hardware volume keys change STREAM_MUSIC behind our back and there is no public callback for
+     * it, so poll while the service is bound. refreshMasterVolume() is generation-guarded, so a
+     * poll can never yank the slider out from under a drag.
+     */
+    private fun startMasterVolumeSync() {
+        if (masterVolumeSyncJob?.isActive == true) return
+        masterVolumeSyncJob = scope.launch {
+            while (isActive) {
+                delay(MASTER_VOLUME_SYNC_INTERVAL_MS)
+                refreshMasterVolume()
+            }
+        }
+    }
+
+    private fun stopMasterVolumeSync() {
+        masterVolumeSyncJob?.cancel()
+        masterVolumeSyncJob = null
+    }
+
     fun refreshMasterVolume() {
         val service = mixerService ?: return
         val generation = masterVolumeGeneration
@@ -652,6 +705,7 @@ class VolumeMixerManager private constructor(context: Context) {
     companion object {
         private const val TAG = "VolumeMixerManager"
         private const val REQUEST_CODE_SHIZUKU_PERMISSION = 1001
+        private const val MASTER_VOLUME_SYNC_INTERVAL_MS = 1_500L
 
         @Volatile
         private var INSTANCE: VolumeMixerManager? = null

@@ -1,8 +1,13 @@
 package com.mahirxspencer.pixelvolumemixer
 
 import android.annotation.SuppressLint
+import android.app.AppOpsManager
+import android.content.ComponentCallbacks
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
+import android.os.Handler
+import android.os.Looper
 import android.graphics.PixelFormat
 import android.os.Build
 import android.provider.Settings
@@ -85,7 +90,79 @@ class OverlayController(private val context: Context) {
     private var viewTreeOwner: OverlayViewTreeOwner? = null
     private var savedHandleY = 0
 
-    private val density = context.resources.displayMetrics.density
+    @Volatile
+    private var enabledByUser = false
+
+    private val appOpsManager =
+        context.getSystemService(Context.APP_OPS_SERVICE) as AppOpsManager
+
+    // App-op callbacks can arrive on a binder thread; WindowManager calls must run on main.
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    // Re-read density on every use: rotation or a display-size change must not leave stale dp math.
+    private val density: Float
+        get() = context.resources.displayMetrics.density
+
+    /**
+     * Android has no broadcast for SYSTEM_ALERT_WINDOW, so watch the app-op that backs it. The
+     * permission can be revoked from Settings while the pill is already on screen.
+     */
+    private val overlayOpListener = object : AppOpsManager.OnOpChangedListener {
+        override fun onOpChanged(op: String?, packageName: String?) {
+            Log.d(TAG, "Overlay permission changed ($op/$packageName)")
+            mainHandler.post { applyEnabledState() }
+        }
+    }
+
+    /** Rotation / display-size changes do not reposition an existing WindowManager window. */
+    private val configurationCallbacks = object : ComponentCallbacks {
+        override fun onConfigurationChanged(newConfig: Configuration) {
+            relayout()
+        }
+
+        override fun onLowMemory() = Unit
+    }
+
+    init {
+        startWatchingOverlayPermission()
+    }
+
+    /**
+     * Single entry point for the host service: remembers the user's preference and reconciles the
+     * window against both the preference and the current overlay permission.
+     */
+    fun setEnabled(enabled: Boolean) {
+        enabledByUser = enabled
+        applyEnabledState()
+    }
+
+    private fun applyEnabledState() {
+        if (enabledByUser && Settings.canDrawOverlays(context)) {
+            show()
+        } else {
+            hide()
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun startWatchingOverlayPermission() {
+        try {
+            appOpsManager.startWatchingMode(
+                AppOpsManager.OPSTR_SYSTEM_ALERT_WINDOW,
+                context.packageName,
+                overlayOpListener
+            )
+        } catch (t: Throwable) {
+            Log.d(TAG, "Could not watch overlay permission: ${t.message}")
+        }
+    }
+
+    private fun stopWatchingOverlayPermission() {
+        try {
+            appOpsManager.stopWatchingMode(overlayOpListener)
+        } catch (_: Throwable) {
+        }
+    }
 
     @SuppressLint("ClickableViewAccessibility")
     fun show() {
@@ -147,6 +224,10 @@ class OverlayController(private val context: Context) {
         rootView = root
         layoutParams = params
         viewTreeOwner = owner
+        try {
+            context.registerComponentCallbacks(configurationCallbacks)
+        } catch (_: Throwable) {
+        }
         owner.onStart()
         owner.onResume()
         mixerManager.refreshMasterVolume()
@@ -165,15 +246,26 @@ class OverlayController(private val context: Context) {
         }
 
         viewTreeOwner?.onDestroy()
+        try {
+            context.unregisterComponentCallbacks(configurationCallbacks)
+        } catch (_: Throwable) {
+        }
         viewTreeOwner = null
     }
 
     fun destroy() {
         hide()
+        stopWatchingOverlayPermission()
     }
 
     private fun expand() {
         if (expanded.value) return
+        // The permission can be revoked from Settings while the pill is already on screen.
+        if (!Settings.canDrawOverlays(context)) {
+            Log.w(TAG, "Overlay permission revoked; hiding edge pill")
+            hide()
+            return
+        }
         val root = rootView ?: return
         val params = layoutParams ?: return
 
@@ -183,15 +275,10 @@ class OverlayController(private val context: Context) {
         mixerManager.refreshActiveApps()
         mixerManager.refreshMasterVolume()
 
-        val width = minOf(dp(EXPANDED_WIDTH_DP), screenWidth() - dp(16))
-        val topMargin = minHandleY()
-        val maxY = (screenHeight() - bottomInset() - dp(EXPANDED_MAX_HEIGHT_DP) - dp(8))
-            .coerceAtLeast(topMargin)
-
-        params.width = width
+        params.width = expandedWidth()
         params.height = WindowManager.LayoutParams.WRAP_CONTENT
-        params.x = dp(8)
-        params.y = params.y.coerceIn(topMargin, maxY)
+        params.x = dp(EDGE_MARGIN_DP)
+        params.y = params.y.coerceIn(minHandleY(), maxExpandedY())
         updateWindow(root, params)
     }
 
@@ -219,6 +306,35 @@ class OverlayController(private val context: Context) {
         savedHandleY = params.y
         updateWindow(root, params)
     }
+
+    /**
+     * Re-applies geometry after a configuration change. A window keeps the pixel position it was
+     * given, so a pill docked on the right edge in portrait can land off-screen in landscape.
+     */
+    private fun relayout() {
+        val root = rootView ?: return
+        val params = layoutParams ?: return
+
+        if (expanded.value) {
+            params.width = expandedWidth()
+            params.x = dp(EDGE_MARGIN_DP)
+            params.y = params.y.coerceIn(minHandleY(), maxExpandedY())
+        } else {
+            params.width = dp(COLLAPSED_TOUCH_WIDTH_DP)
+            params.height = dp(COLLAPSED_HEIGHT_DP)
+            params.x = 0
+            params.y = clampHandleY(savedHandleY, params.height)
+            savedHandleY = params.y
+        }
+        updateWindow(root, params)
+    }
+
+    private fun expandedWidth(): Int =
+        minOf(dp(EXPANDED_WIDTH_DP), screenWidth() - dp(16))
+
+    private fun maxExpandedY(): Int =
+        (screenHeight() - bottomInset() - dp(EXPANDED_MAX_HEIGHT_DP) - dp(8))
+            .coerceAtLeast(minHandleY())
 
     private fun updateWindow(root: FrameLayout, params: WindowManager.LayoutParams) {
         try {
@@ -370,6 +486,7 @@ private fun OverlayContent(
 
     val nowPlaying by mixerManager.nowPlayingApps.collectAsStateWithLifecycle()
     val masterVolume by mixerManager.masterVolume.collectAsStateWithLifecycle()
+    val masterAvailable by mixerManager.isMasterVolumeAvailable.collectAsStateWithLifecycle()
     val masterMax by mixerManager.masterMaxVolume.collectAsStateWithLifecycle()
     val maxVolume = masterMax.coerceAtLeast(1)
 
@@ -444,8 +561,17 @@ private fun OverlayContent(
                 value = masterVolume.toFloat().coerceIn(0f, maxVolume.toFloat()),
                 onValueChange = { mixerManager.setMasterVolume(it.roundToInt()) },
                 valueRange = 0f..maxVolume.toFloat(),
+                enabled = masterAvailable,
                 modifier = Modifier.fillMaxWidth()
             )
+
+            if (!masterAvailable) {
+                Text(
+                    text = "Waiting for the mixer service…",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
