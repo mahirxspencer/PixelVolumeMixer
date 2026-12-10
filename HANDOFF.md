@@ -1,8 +1,7 @@
 # PixelVolumeMixer — AI Agent Handoff Context
 
 Use this document as the full context for any model/agent taking over development.
-Last updated: 2026-12-02. Base: `origin/master` @ `f831771` (pushed); the §10 fixes are in
-the working tree, uncommitted.
+Last updated: 2026-12-10. Base: `origin/master` @ `b1372d6` (pushed).
 
 ---
 
@@ -46,8 +45,8 @@ It provides **rootless simultaneous per-app media volume control** via **Shizuku
 
 ### Shizuku `VolumeUserService` — `VolumeUserService.kt` (runs as shell UID 2000)
 - Custom AIDL `IVolumeMixerService` (see §5). Binds via `Shizuku.bindUserService`
-  from `VolumeMixerManager` with `version(4)` (bump **every time the AIDL changes**,
-  otherwise Shizuku may reuse a stale process).
+  from `VolumeMixerManager` with `version(5)` (bump **every time the AIDL or the
+  UserService behaviour changes**, otherwise Shizuku may reuse a stale process).
 - Uses `HiddenApiBypass.addHiddenApiExemptions` for
   `Landroid/media/AudioPlaybackConfiguration;` and `Landroid/media/PlayerProxy;`
   (ONLY here).
@@ -58,8 +57,13 @@ It provides **rootless simultaneous per-app media volume control** via **Shizuku
   `VolumeUserService.applyVolumeToConfig()` before `PlayerProxy.setVolume()`.
 - Groups players by UID; maps UID → package via `PackageManager.getPackagesForUid`.
 - Ignores UIDs < 10000 and a system-package exclusion list.
-- Audio-focus bypass: `cmd appops set <pkg> TAKE_AUDIO_FOCUS ignore|default`
-  (validated with a regex), and `cmd appops get ...` to query.
+- Audio-focus bypass: `cmd appops set <pkg> TAKE_AUDIO_FOCUS ignore|allow`
+  (validated with a regex), and `cmd appops get ...` to query. Turning overlap off
+  restores `allow`, never `default`: Android 16 treats a stored `default` as denied,
+  which makes a player such as YouTube stop right after it starts. The first connect
+  after this update repairs every saved app once; later connects only write apps whose
+  overlap is on. `key_overlap_packages` (DataStore string set) remembers every bypass
+  request, so an app removed while the service is down is restored on the next connect.
 - `RemoteCallbackList<IVolumeMixerCallback>` broadcasts `List<ActiveAudioApp>`
   (parcelable: uid, packageName, appName, activePlayerCount) to all app processes.
 - `destroy() = 16777114` (Shizuku lifecycle txn id) kills the process.
@@ -77,7 +81,8 @@ It provides **rootless simultaneous per-app media volume control** via **Shizuku
   - Per-app keys: `pkg_vol_<pkg>` (Float), `pkg_mute_<pkg>` (Bool),
     `pkg_saved_<pkg>` (Bool = explicitly saved), `pkg_overlap_<pkg>` (Bool).
   - Globals: `key_background_service_enabled` (default true),
-    `key_floating_overlay_enabled` (default false).
+    `key_floating_overlay_enabled` (default false), `key_overlap_packages` (string set
+    of focus-bypass requests), `key_focus_mode_repaired` (Bool one-time migration flag).
 - `InstalledAppsRepository`: launchable apps via
   `<queries>` MAIN/LAUNCHER intent (**no** `QUERY_ALL_PACKAGES`).
 - UI (`MainActivity.kt`, single-Activity Compose): Shizuku status card,
@@ -180,7 +185,7 @@ parcelable ActiveAudioApp;
 ```
 
 Keep txn ids stable; **bump `userServiceArgs.version(...)` in `VolumeMixerManager`
-whenever this AIDL changes** (currently `4`).
+whenever this AIDL changes or the UserService behaviour changes** (currently `5`).
 `app/src/main/keepRules/rules.keep` keeps `VolumeUserService.<init>(Context)`,
 the AIDL stubs, and `ActiveAudioApp` (AGP auto-picks up `src/main/keepRules`).
 
@@ -237,6 +242,10 @@ Note: `.idea/` is untracked+ignored; there are example `ExampleUnitTest.kt` /
   Their runtime behaviour on a device is **not** verified — no device/emulator was
   attached.
 
+- **2026-12-10 (audio focus):** overlap-off restores `allow`, the first connect repairs
+  saved apps once, and `key_overlap_packages` restores focus for apps removed while the
+  service was down. `userServiceArgs.version` is `5` so the old shell process is replaced.
+  `./gradlew assembleDebug` ✅. Runtime still unverified here (no device attached).
 - `./gradlew assembleDebug` ✅ (APK: `app/build/outputs/apk/debug/app-debug.apk`)
 - `./gradlew lintDebug` ✅ (remaining warnings are pre-existing: OldTargetApi,
   PrivateApi reflection in UserService, unused template colors, dependency bumps)
@@ -267,6 +276,15 @@ Note: `.idea/` is untracked+ignored; there are example `ExampleUnitTest.kt` /
 
 ## 10. Known limitations / suggested next steps
 
+### Fixed on 2026-12-10
+
+- Turning "Allow Overlap / Mixing" off restores `TAKE_AUDIO_FOCUS` to `allow` (it wrote
+  `default`, which Android 16 treats as a denied focus request, so YouTube kept stopping
+  immediately even after the switch went off). The first connect after this update
+  repairs every saved app once; `key_overlap_packages` remembers bypass requests so a
+  saved app removed while the service is down is restored on the next connect. The
+  switch copy now warns that apps which need audio focus can stop playing.
+
 ### Fixed on 2026-12-02
 
 - Overlay permission revocation is now actively detected (app-op watcher above).
@@ -289,3 +307,6 @@ Note: `.idea/` is untracked+ignored; there are example `ExampleUnitTest.kt` /
   when the service restarts).
 - Possible UX work: master mute toggle, app icons in overlay rows, animation on
   expand/collapse, hiding overlay on lock screen.
+- "Allow Overlap / Mixing" is a trade-off by design: an app whose `TAKE_AUDIO_FOCUS`
+  is `ignore` cannot get focus, so a player that requires it (YouTube) stops. The
+  switch warns about it; no app-op mixes audio and still grants focus.

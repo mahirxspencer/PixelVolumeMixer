@@ -663,7 +663,7 @@ private fun SavedAppVolumeCard(
                             fontWeight = FontWeight.SemiBold
                         )
                         Text(
-                            text = "Bypasses audio focus so playing sound in this app won't pause Spotify or other music.",
+                            text = "Stops this app from pausing other audio. Apps that need audio focus, such as YouTube, can stop playing: turn this off for those.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

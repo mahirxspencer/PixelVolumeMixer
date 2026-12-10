@@ -169,7 +169,9 @@ class VolumeUserService @Keep constructor(
             Log.w(TAG, "Invalid packageName for setIgnoreAudioFocus: $packageName")
             return false
         }
-        val mode = if (ignore) "ignore" else "default"
+        // "allow" (not "default") is the safe restore: Android 16 evaluates a stored
+        // "default" as a denied focus request, so players like YouTube never start.
+        val mode = if (ignore) "ignore" else "allow"
         return try {
             val process = ProcessBuilder("cmd", "appops", "set", packageName, "TAKE_AUDIO_FOCUS", mode)
                 .redirectErrorStream(true)

@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
@@ -45,6 +46,13 @@ class VolumePreferencesRepository private constructor(context: Context) {
         .map { preferences ->
             preferences[KEY_FLOATING_OVERLAY_ENABLED] ?: false
         }
+
+    /** Packages whose focus bypass was requested; each keeps `ignore` until it is restored. */
+    val overlapPackages: Flow<Set<String>> = dataStore.data
+        .catch { exception ->
+            if (exception is IOException) emit(emptyPreferences()) else throw exception
+        }
+        .map { preferences -> preferences[KEY_OVERLAP_PACKAGES] ?: emptySet() }
 
     val presets: Flow<Map<String, PackageVolumePreset>> = dataStore.data
         .catch { exception ->
@@ -85,6 +93,46 @@ class VolumePreferencesRepository private constructor(context: Context) {
             presets.first()
         } catch (_: Throwable) {
             emptyMap()
+        }
+    }
+
+    suspend fun getOverlapPackages(): Set<String> {
+        return try {
+            overlapPackages.first()
+        } catch (_: Throwable) {
+            emptySet()
+        }
+    }
+
+    suspend fun addOverlapPackage(packageName: String) {
+        dataStore.edit { preferences ->
+            val current = preferences[KEY_OVERLAP_PACKAGES] ?: emptySet()
+            if (packageName !in current) {
+                preferences[KEY_OVERLAP_PACKAGES] = current + packageName
+            }
+        }
+    }
+
+    suspend fun removeOverlapPackage(packageName: String) {
+        dataStore.edit { preferences ->
+            val current = preferences[KEY_OVERLAP_PACKAGES] ?: emptySet()
+            if (packageName in current) {
+                preferences[KEY_OVERLAP_PACKAGES] = current - packageName
+            }
+        }
+    }
+
+    suspend fun isFocusModeRepaired(): Boolean {
+        return try {
+            dataStore.data.first()[KEY_FOCUS_MODE_REPAIRED] ?: false
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    suspend fun markFocusModeRepaired() {
+        dataStore.edit { preferences ->
+            preferences[KEY_FOCUS_MODE_REPAIRED] = true
         }
     }
 
@@ -153,6 +201,8 @@ class VolumePreferencesRepository private constructor(context: Context) {
         private const val PREFIX_ALLOW_OVERLAP = "pkg_overlap_"
         private val KEY_BACKGROUND_SERVICE_ENABLED = booleanPreferencesKey("key_background_service_enabled")
         private val KEY_FLOATING_OVERLAY_ENABLED = booleanPreferencesKey("key_floating_overlay_enabled")
+        private val KEY_OVERLAP_PACKAGES = stringSetPreferencesKey("key_overlap_packages")
+        private val KEY_FOCUS_MODE_REPAIRED = booleanPreferencesKey("key_focus_mode_repaired")
 
         @Volatile
         private var INSTANCE: VolumePreferencesRepository? = null

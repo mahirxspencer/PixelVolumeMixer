@@ -115,7 +115,7 @@ class VolumeMixerManager private constructor(context: Context) {
         .processNameSuffix("volume_mixer")
         .tag("volume_mixer_service")
         .debuggable(BuildConfig.DEBUG)
-        .version(4)
+        .version(5)
 
     private val mixerCallback = object : IVolumeMixerCallback.Stub() {
         override fun onActiveAudioAppsChanged(apps: MutableList<ActiveAudioApp>?) {
@@ -158,16 +158,52 @@ class VolumeMixerManager private constructor(context: Context) {
                     // 1. Sync all stored presets into VolumeUserService
                     val initialPresets = repository.getInitialPresets()
                     cachedPresets.putAll(initialPresets)
+                    // Older builds restored TAKE_AUDIO_FOCUS to "default", which Android 16
+                    // treats as denied, so players like YouTube stopped right after starting.
+                    // Repair every saved app once after the update; after that only apps with
+                    // overlap turned on get a focus write on connect.
+                    val repairFocusModes = !repository.isFocusModeRepaired()
+                    var focusRepairComplete = true
                     for ((pkg, preset) in initialPresets) {
                         try {
                             service.setPackageVolume(pkg, preset.effectiveVolume)
-                            // Also restore audio focus overlap mode if saved
                             if (preset.allowOverlap) {
                                 service.setIgnoreAudioFocus(pkg, true)
+                                repository.addOverlapPackage(pkg)
+                            } else if (repairFocusModes) {
+                                if (!service.setIgnoreAudioFocus(pkg, false)) {
+                                    focusRepairComplete = false
+                                }
                             }
                         } catch (t: Throwable) {
+                            focusRepairComplete = false
                             Log.d(TAG, "Failed to sync initial settings for $pkg: ${t.message}")
                         }
+                    }
+                    // A preset can be removed while the service is down. The app-ops entry
+                    // outlives the preset, so restore focus from the persisted overlap list.
+                    for (pkg in repository.getOverlapPackages()) {
+                        if (initialPresets[pkg]?.allowOverlap == true) continue
+                        val installed = try {
+                            packageManager.getApplicationInfo(pkg, 0)
+                            true
+                        } catch (_: Throwable) {
+                            false
+                        }
+                        if (!installed) {
+                            repository.removeOverlapPackage(pkg)
+                            continue
+                        }
+                        try {
+                            if (service.setIgnoreAudioFocus(pkg, false)) {
+                                repository.removeOverlapPackage(pkg)
+                            }
+                        } catch (t: Throwable) {
+                            Log.d(TAG, "Failed to restore focus for $pkg: ${t.message}")
+                        }
+                    }
+                    if (repairFocusModes && focusRepairComplete) {
+                        repository.markFocusModeRepaired()
                     }
 
                     // 2. Fetch current active audio apps
@@ -500,10 +536,25 @@ class VolumeMixerManager private constructor(context: Context) {
             }
         }
 
+        // Persist the request first: if the service is down the next connect applies it,
+        // and a later removal still has a record to restore from.
+        if (allow) {
+            scope.launch(Dispatchers.IO) {
+                try {
+                    repository.addOverlapPackage(packageName)
+                } catch (t: Throwable) {
+                    Log.d(TAG, "Failed to track overlap for $packageName", t)
+                }
+            }
+        }
+
         val service = mixerService ?: return
         scope.launch(Dispatchers.IO) {
             try {
-                service.setIgnoreAudioFocus(packageName, allow)
+                val applied = service.setIgnoreAudioFocus(packageName, allow)
+                if (applied && !allow) {
+                    repository.removeOverlapPackage(packageName)
+                }
             } catch (t: Throwable) {
                 Log.e(TAG, "Failed to setIgnoreAudioFocus for $packageName", t)
             }
@@ -537,13 +588,16 @@ class VolumeMixerManager private constructor(context: Context) {
             }
         }
 
-        // Restore normal audio focus mode if overlap was enabled
+        // Restore normal audio focus mode if overlap was enabled. If the service is down,
+        // the package stays in the persisted overlap list and the next connect restores it.
         if (current.allowOverlap) {
             val service = mixerService
             if (service != null) {
                 scope.launch(Dispatchers.IO) {
                     try {
-                        service.setIgnoreAudioFocus(packageName, false)
+                        if (service.setIgnoreAudioFocus(packageName, false)) {
+                            repository.removeOverlapPackage(packageName)
+                        }
                     } catch (_: Throwable) {
                     }
                 }
