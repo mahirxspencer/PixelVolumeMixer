@@ -106,9 +106,9 @@ It provides **rootless simultaneous per-app media volume control** via **Shizuku
 
 `OverlayController.kt` — pure `WindowManager` + `ComposeView`, no Activity:
 
-- **State 1 — collapsed edge pill:** visible 8.dp × 64.dp semi-transparent
+- **State 1 — collapsed edge pill:** visible 12.dp × 64.dp semi-transparent
   Material You pill (primary @ 72% alpha) docked to the right edge; the window is
-  24.dp wide so it is easy to grab. Vertical drag along the edge
+  48.dp wide so it is easy to grab. Vertical drag along the edge
   (`detectDragGestures`), tap-to-expand (`detectTapGestures`) — tap and drag are
   distinguished by Compose gesture consumption.
 - **State 2 — expanded quick-mixer card:** ~330.dp Material 3 `Surface`
@@ -246,6 +246,10 @@ Note: `.idea/` is untracked+ignored; there are example `ExampleUnitTest.kt` /
   saved apps once, and `key_overlap_packages` restores focus for apps removed while the
   service was down. `userServiceArgs.version` is `5` so the old shell process is replaced.
   `./gradlew assembleDebug` ✅. Runtime still unverified here (no device attached).
+- **2026-12-10 (overlay runtime):** the user confirmed on the phone that the edge pill
+  shows, so the 2026-12-02 `ViewTreeLifecycleOwner` crash is fixed. The user also said
+  the pill was too hard to grab, so the visible pill is now 12.dp and the window 48.dp;
+  the new size is not yet verified on the device.
 - `./gradlew assembleDebug` ✅ (APK: `app/build/outputs/apk/debug/app-debug.apk`)
 - `./gradlew lintDebug` ✅ (remaining warnings are pre-existing: OldTargetApi,
   PrivateApi reflection in UserService, unused template colors, dependency bumps)
@@ -269,7 +273,7 @@ Note: `.idea/` is untracked+ignored; there are example `ExampleUnitTest.kt` /
    moves emulator media volume (`adb shell media volume --stream 3 --get`);
    app slider/mute changes volume; outside tap collapses the card; Chrome stays
    `RESUMED` and never pauses; "All Apps" opens MainActivity.
-6. Tip: switch the emulator to 3-button navigation — the 24dp edge handle sits
+6. Tip: switch the emulator to 3-button navigation — the 48dp edge handle strip sits
    where the gesture-nav back swipe lives.
 
 ---
@@ -284,6 +288,10 @@ Note: `.idea/` is untracked+ignored; there are example `ExampleUnitTest.kt` /
   repairs every saved app once; `key_overlap_packages` remembers bypass requests so a
   saved app removed while the service is down is restored on the next connect. The
   switch copy now warns that apps which need audio focus can stop playing.
+
+- The collapsed edge pill was too hard to grab (user report). Its visible width is now
+  12.dp and the window 48.dp, so a vertical drag can start well inside the screen edge.
+  Not yet re-tested on the device.
 
 ### Fixed on 2026-12-02
 

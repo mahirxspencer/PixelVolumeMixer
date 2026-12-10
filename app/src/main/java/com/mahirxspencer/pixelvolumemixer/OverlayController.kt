@@ -68,6 +68,11 @@ import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.mahirxspencer.pixelvolumemixer.ui.theme.PixelVolumeMixerTheme
 import kotlin.math.roundToInt
 
+// Collapsed edge handle: a 12dp visible pill inside a 48dp touch window. The 36dp beside
+// the pill is an invisible grab strip, so a drag can start well inside the screen edge.
+private const val COLLAPSED_PILL_WIDTH_DP = 12
+private const val COLLAPSED_TOUCH_WIDTH_DP = 48
+
 /**
  * Two-state WindowManager overlay:
  *
@@ -467,8 +472,6 @@ class OverlayController(private val context: Context) {
     companion object {
         private const val TAG = "OverlayController"
 
-        // Visual pill is 8dp wide; the window is a little wider so it is easy to grab.
-        private const val COLLAPSED_TOUCH_WIDTH_DP = 24
         private const val COLLAPSED_HEIGHT_DP = 64
         private const val EXPANDED_WIDTH_DP = 330
         private const val EXPANDED_MAX_HEIGHT_DP = 480
@@ -709,7 +712,7 @@ private fun CollapsedEdgeHandle(
     ) {
         Box(
             modifier = Modifier
-                .width(8.dp)
+                .width(COLLAPSED_PILL_WIDTH_DP.dp)
                 .height(64.dp)
                 .background(
                     color = MaterialTheme.colorScheme.primary.copy(alpha = 0.72f),
