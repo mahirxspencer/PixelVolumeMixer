@@ -52,7 +52,7 @@ The build needs JDK 17 or newer and Android SDK 37. If Gradle cannot find the SD
 
 To build the release APK, run `./gradlew assembleRelease`. Gradle signs it with the keystore named in a local `signing.properties` file (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`). That file and the keystore are git-ignored. Without them the release APK is unsigned.
 
-Every push and pull request also runs the same checks in GitHub Actions: `assembleDebug`, `assembleRelease`, `testDebugUnitTest` and `lintDebug` on JDK 25. The badge at the top links to the results.
+CI runs the same checks in GitHub Actions on every push to `master` and on every pull request: `assembleDebug`, `assembleRelease`, `testDebugUnitTest` and `lintDebug` on JDK 25. The badge at the top links to the results.
 
 ## Use
 
