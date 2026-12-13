@@ -1,5 +1,7 @@
 # PixelVolumeMixer
 
+[![CI](https://github.com/mahirxspencer/PixelVolumeMixer/actions/workflows/ci.yml/badge.svg)](https://github.com/mahirxspencer/PixelVolumeMixer/actions/workflows/ci.yml)
+
 Per-app media volume control for Android, with a floating overlay pill. No root needed: it uses [Shizuku](https://shizuku.rikka.app/) to reach the hidden audio APIs.
 
 Android has one media volume for all apps. PixelVolumeMixer lets you set the volume of each app on its own, so you can keep music quiet while a video stays loud, or mute one game without touching the rest.
@@ -49,6 +51,8 @@ On Windows, use `gradlew.bat assembleDebug`.
 The build needs JDK 17 or newer and Android SDK 37. If Gradle cannot find the SDK, create `local.properties` with `sdk.dir=<your SDK path>`.
 
 To build the release APK, run `./gradlew assembleRelease`. Gradle signs it with the keystore named in a local `signing.properties` file (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`). That file and the keystore are git-ignored. Without them the release APK is unsigned.
+
+Every push and pull request also runs the same checks in GitHub Actions: `assembleDebug`, `assembleRelease`, `testDebugUnitTest` and `lintDebug` on JDK 25. The badge at the top links to the results.
 
 ## Use
 

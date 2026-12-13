@@ -1,7 +1,7 @@
 # PixelVolumeMixer — AI Agent Handoff Context
 
 Use this document as the full context for any model/agent taking over development.
-Last updated: 2026-12-13. Base: `origin/master` @ `f964168` (tag `v1.0`, pushed).
+Last updated: 2026-12-13. Base: `origin/master` @ `035b708` (tag `v1.0` points at `f964168`).
 
 ---
 
@@ -212,6 +212,7 @@ app/src/main/keepRules/rules.keep  R8 keep rules for UserService + AIDL stubs
 .gitignore                         comprehensive (build/, .idea/, local.properties, apks, ...)
 README.md                          user-facing docs (features, setup, architecture, limits)
 LICENSE                            MIT
+.github/workflows/ci.yml           CI: debug + release build, unit tests, lint
 docs/screenshots/*.png             main screen + quick mixer, used by README.md
 signing.properties                 release signing (ignored): keystore path + passwords
 keystore/*.jks                     release keystore (ignored); back it up, never commit it
@@ -236,6 +237,11 @@ Note: `.idea/` is untracked+ignored; there are example `ExampleUnitTest.kt` /
 - GitHub Release `v1.0` carries `PixelVolumeMixer-1.0.apk` (signed, versionCode 1). To ship
   the next version, bump `versionCode`/`versionName` in `app/build.gradle.kts`, tag
   `v<version>`, and attach the new APK.
+- CI: `.github/workflows/ci.yml` runs on every push to `master`, on every pull request and
+  on manual dispatch. It uses `ubuntu-24.04` with Temurin JDK 25 and
+  `gradle/actions/setup-gradle`, then runs `assembleDebug assembleRelease testDebugUnitTest
+  lintDebug`. The release APK is unsigned there because `signing.properties` stays local.
+  `gradlew` is tracked as executable (`100755`) so Linux runners can run it.
 - Working tree clean; `.idea/` removed from index (files still on disk, ignored).
 - Windows dev machine; the OpenCode shell (pwsh) occasionally fails to spawn with
   "Access is denied" — simply retry the command if that happens.
