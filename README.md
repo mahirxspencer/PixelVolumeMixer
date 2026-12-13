@@ -4,6 +4,13 @@ Per-app media volume control for Android, with a floating overlay pill. No root 
 
 Android has one media volume for all apps. PixelVolumeMixer lets you set the volume of each app on its own, so you can keep music quiet while a video stays loud, or mute one game without touching the rest.
 
+## Screenshots
+
+<p align="center">
+  <img src="docs/screenshots/quick-mixer.png" width="300" alt="Quick Mixer open over a YouTube video in Chrome: master media at 100%, Chrome at 63%." />
+  <img src="docs/screenshots/home.png" width="300" alt="Main screen: Chrome saved at 63% volume, with the floating pill on the right edge." />
+</p>
+
 ## Features
 
 - **Per-app volume** — set and mute the media volume of each app independently.

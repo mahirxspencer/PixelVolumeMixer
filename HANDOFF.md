@@ -1,7 +1,7 @@
 # PixelVolumeMixer — AI Agent Handoff Context
 
 Use this document as the full context for any model/agent taking over development.
-Last updated: 2026-12-10. Base: `origin/master` @ `b1372d6` (pushed).
+Last updated: 2026-12-13. Base: `origin/master` @ `2d1857f` (pushed).
 
 ---
 
@@ -210,6 +210,9 @@ app/src/main/java/com/mahirxspencer/pixelvolumemixer/
 app/src/main/aidl/...              IVolumeMixerService / IVolumeMixerCallback / ActiveAudioApp
 app/src/main/keepRules/rules.keep  R8 keep rules for UserService + AIDL stubs
 .gitignore                         comprehensive (build/, .idea/, local.properties, apks, ...)
+README.md                          user-facing docs (features, setup, architecture, limits)
+LICENSE                            MIT
+docs/screenshots/*.png             main screen + quick mixer, used by README.md
 local.properties                   SDK path (ignored; recreate per machine)
 ```
 
@@ -221,8 +224,8 @@ Note: `.idea/` is untracked+ignored; there are example `ExampleUnitTest.kt` /
 ## 7. Git / environment state
 
 - Remote: `https://github.com/mahirxspencer/PixelVolumeMixer.git`, branch `master`.
-- Last commit pushed: `f831771` "Add non-pausing floating edge overlay"
-  (overlay, permission toggle, master-volume AIDL, cleanup, .gitignore).
+- Pushed state: run `git log -1 --oneline origin/master`. This doc does not track
+  the hash, so check the remote instead of trusting a hash written here.
 - Working tree clean; `.idea/` removed from index (files still on disk, ignored).
 - Windows dev machine; the OpenCode shell (pwsh) occasionally fails to spawn with
   "Access is denied" — simply retry the command if that happens.
@@ -248,8 +251,11 @@ Note: `.idea/` is untracked+ignored; there are example `ExampleUnitTest.kt` /
   `./gradlew assembleDebug` ✅. Runtime still unverified here (no device attached).
 - **2026-12-10 (overlay runtime):** the user confirmed on the phone that the edge pill
   shows, so the 2026-12-02 `ViewTreeLifecycleOwner` crash is fixed. The user also said
-  the pill was too hard to grab, so the visible pill is now 12.dp and the window 48.dp;
-  the new size is not yet verified on the device.
+  the pill was too hard to grab, so the visible pill is now 12.dp and the window 48.dp.
+- **2026-12-13 (overlay, screenshots):** phone screenshots show the edge pill on the right
+  and the Quick Mixer open over a YouTube video in Chrome, so the pill draws and a tap
+  opens the mixer. The build used is not recorded, and drag plus edge taps are still
+  unchecked. The shots are in `docs/screenshots/` and lead the README.
 - `./gradlew assembleDebug` ✅ (APK: `app/build/outputs/apk/debug/app-debug.apk`)
 - `./gradlew lintDebug` ✅ (remaining warnings are pre-existing: OldTargetApi,
   PrivateApi reflection in UserService, unused template colors, dependency bumps)
