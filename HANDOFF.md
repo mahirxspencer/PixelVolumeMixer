@@ -1,7 +1,7 @@
 # PixelVolumeMixer — AI Agent Handoff Context
 
 Use this document as the full context for any model/agent taking over development.
-Last updated: 2026-12-13. Base: `origin/master` @ `2d1857f` (pushed).
+Last updated: 2026-12-13. Base: `origin/master` @ `f964168` (tag `v1.0`, pushed).
 
 ---
 
@@ -274,9 +274,9 @@ Note: `.idea/` is untracked+ignored; there are example `ExampleUnitTest.kt` /
 - `./gradlew lintDebug` ✅ (remaining warnings are pre-existing: OldTargetApi,
   PrivateApi reflection in UserService, unused template colors, dependency bumps)
 - `./gradlew testDebugUnitTest` ✅ (template tests only)
-- **Runtime overlay behavior has NOT been executed by the previous agent**
-  (no device/emulator was attached). The user must re-verify on a Pixel 9
-  emulator per §9. The underlying mixer core was previously verified working.
+- **Runtime overlay behavior:** the pill and tap-to-open are confirmed on the phone (see
+  the 2026-12-10 and 2026-12-13 entries above); drag and taps near the screen edge are
+  still open. The signed release APK has not been launched on a device yet.
 
 ---
 
@@ -311,7 +311,8 @@ Note: `.idea/` is untracked+ignored; there are example `ExampleUnitTest.kt` /
 
 - The collapsed edge pill was too hard to grab (user report). Its visible width is now
   12.dp and the window 48.dp, so a vertical drag can start well inside the screen edge.
-  Not yet re-tested on the device.
+  The 2026-12-13 screenshots confirm the pill draws and a tap opens the mixer; drag and
+  edge taps are still unchecked.
 
 ### Fixed on 2026-12-02
 
