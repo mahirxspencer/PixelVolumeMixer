@@ -1,7 +1,15 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
 }
+
+// Release signing is local only: signing.properties and the keystore are git-ignored.
+// Without them assembleRelease still works, but the APK is unsigned.
+val signingProperties = providers.fileContents(
+    rootProject.layout.projectDirectory.file("signing.properties"),
+).asText.map { text -> Properties().apply { load(text.reader()) } }.orNull
 
 android {
     namespace = "com.mahirxspencer.pixelvolumemixer"
@@ -19,10 +27,24 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    signingConfigs {
+        if (signingProperties != null) {
+            create("release") {
+                storeFile = rootProject.file(signingProperties.getProperty("storeFile"))
+                storePassword = signingProperties.getProperty("storePassword")
+                keyAlias = signingProperties.getProperty("keyAlias")
+                keyPassword = signingProperties.getProperty("keyPassword")
+            }
+        }
+    }
+
     buildTypes {
         release {
             optimization {
                 enable = false
+            }
+            if (signingProperties != null) {
+                signingConfig = signingConfigs.getByName("release")
             }
         }
     }

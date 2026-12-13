@@ -27,7 +27,15 @@ Android has one media volume for all apps. PixelVolumeMixer lets you set the vol
 
 The mixer is tested on a Pixel 9 with Android 16.
 
+## Download
+
+To install without building, download the APK from [Releases](https://github.com/mahirxspencer/PixelVolumeMixer/releases/latest) and follow [Use](#use). The APK is signed with a self-signed key, so Android shows the usual sideload warning. You still need Shizuku.
+
+If the debug build is installed, uninstall it first: the two builds use different keys. Uninstalling also clears the saved volumes.
+
 ## Build and install
+
+For a local debug build, with no signing key:
 
 ```bash
 git clone https://github.com/mahirxspencer/PixelVolumeMixer.git
@@ -39,6 +47,8 @@ adb install app/build/outputs/apk/debug/app-debug.apk
 On Windows, use `gradlew.bat assembleDebug`.
 
 The build needs JDK 17 or newer and Android SDK 37. If Gradle cannot find the SDK, create `local.properties` with `sdk.dir=<your SDK path>`.
+
+To build the release APK, run `./gradlew assembleRelease`. Gradle signs it with the keystore named in a local `signing.properties` file (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`). That file and the keystore are git-ignored. Without them the release APK is unsigned.
 
 ## Use
 

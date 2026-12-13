@@ -213,6 +213,8 @@ app/src/main/keepRules/rules.keep  R8 keep rules for UserService + AIDL stubs
 README.md                          user-facing docs (features, setup, architecture, limits)
 LICENSE                            MIT
 docs/screenshots/*.png             main screen + quick mixer, used by README.md
+signing.properties                 release signing (ignored): keystore path + passwords
+keystore/*.jks                     release keystore (ignored); back it up, never commit it
 local.properties                   SDK path (ignored; recreate per machine)
 ```
 
@@ -226,6 +228,14 @@ Note: `.idea/` is untracked+ignored; there are example `ExampleUnitTest.kt` /
 - Remote: `https://github.com/mahirxspencer/PixelVolumeMixer.git`, branch `master`.
 - Pushed state: run `git log -1 --oneline origin/master`. This doc does not track
   the hash, so check the remote instead of trusting a hash written here.
+- Release builds: `./gradlew assembleRelease` signs with
+  `keystore/pixelvolumemixer-release.jks` through `signing.properties` (both git-ignored and
+  only on this machine). Back both files up: without the key, later releases cannot update
+  the app in place. R8 stays off for release, so the shipped code matches the tested debug
+  build; the APK is about 23.5 MB.
+- GitHub Release `v1.0` carries `PixelVolumeMixer-1.0.apk` (signed, versionCode 1). To ship
+  the next version, bump `versionCode`/`versionName` in `app/build.gradle.kts`, tag
+  `v<version>`, and attach the new APK.
 - Working tree clean; `.idea/` removed from index (files still on disk, ignored).
 - Windows dev machine; the OpenCode shell (pwsh) occasionally fails to spawn with
   "Access is denied" — simply retry the command if that happens.
@@ -256,6 +266,10 @@ Note: `.idea/` is untracked+ignored; there are example `ExampleUnitTest.kt` /
   and the Quick Mixer open over a YouTube video in Chrome, so the pill draws and a tap
   opens the mixer. The build used is not recorded, and drag plus edge taps are still
   unchecked. The shots are in `docs/screenshots/` and lead the README.
+- **2026-12-13 (release APK):** `./gradlew assembleRelease` ✅ (signed, 23.5 MB, R8 off).
+  `apksigner verify` passes with APK Signature Scheme v2, RSA 3072, CN=PixelVolumeMixer.
+  `aapt2 dump badging` shows `versionCode 1`, `versionName 1.0`, minSdk 29. Not yet installed
+  on the phone; the debug build must be uninstalled first because the keys differ.
 - `./gradlew assembleDebug` ✅ (APK: `app/build/outputs/apk/debug/app-debug.apk`)
 - `./gradlew lintDebug` ✅ (remaining warnings are pre-existing: OldTargetApi,
   PrivateApi reflection in UserService, unused template colors, dependency bumps)
