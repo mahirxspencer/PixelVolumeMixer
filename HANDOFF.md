@@ -1,7 +1,7 @@
 # PixelVolumeMixer — AI Agent Handoff Context
 
 Use this document as the full context for any model/agent taking over development.
-Last updated: 2026-12-13. Base: `origin/master` @ `035b708` (tag `v1.0` points at `f964168`).
+Last updated: 2026-12-13. Base: `origin/master` @ `17a6d24` (tag `v1.0` points at `f964168`).
 
 ---
 
@@ -276,6 +276,10 @@ Note: `.idea/` is untracked+ignored; there are example `ExampleUnitTest.kt` /
   `apksigner verify` passes with APK Signature Scheme v2, RSA 3072, CN=PixelVolumeMixer.
   `aapt2 dump badging` shows `versionCode 1`, `versionName 1.0`, minSdk 29. Not yet installed
   on the phone; the debug build must be uninstalled first because the keys differ.
+- **2026-12-13 (CI):** `.github/workflows/ci.yml` ran green on push `17a6d24`
+  ([run 49081330246](https://github.com/mahirxspencer/PixelVolumeMixer/actions/runs/49081330246)):
+  checkout, JDK 25, Gradle setup and the `assembleDebug assembleRelease testDebugUnitTest lintDebug`
+  step all passed on `ubuntu-24.04`. The same command passed locally (`BUILD SUCCESSFUL in 1m 44s`).
 - `./gradlew assembleDebug` ✅ (APK: `app/build/outputs/apk/debug/app-debug.apk`)
 - `./gradlew lintDebug` ✅ (remaining warnings are pre-existing: OldTargetApi,
   PrivateApi reflection in UserService, unused template colors, dependency bumps)
