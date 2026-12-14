@@ -1,3 +1,7 @@
 <resources>
     <string name="app_name">PixelVolumeMixer</string>
+    <string name="tile_label">Quick Mixer</string>
+    <string name="tile_subtitle_on">Overlay on</string>
+    <string name="tile_subtitle_off">Overlay off</string>
+    <string name="tile_permission_needed">Allow "Display over other apps" to show the pill</string>
 </resources>

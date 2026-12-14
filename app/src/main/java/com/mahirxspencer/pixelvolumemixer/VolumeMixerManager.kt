@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
@@ -622,6 +623,23 @@ class VolumeMixerManager private constructor(context: Context) {
         // The overlay is hosted by the foreground service, so make sure it is running.
         if (enabled) {
             setBackgroundServiceEnabled(true)
+        }
+    }
+
+    /**
+     * Flips the floating overlay setting on the app-lifetime scope. A Quick Settings tile can
+     * be unbound right after a click, so the read and the write must not live in the tile.
+     */
+    fun toggleFloatingOverlay(onResult: (enabled: Boolean) -> Unit = {}) {
+        scope.launch {
+            val currentlyEnabled = try {
+                repository.isFloatingOverlayEnabled.first()
+            } catch (_: Throwable) {
+                false
+            }
+            val enabled = !currentlyEnabled
+            setFloatingOverlayEnabled(enabled)
+            onResult(enabled)
         }
     }
 

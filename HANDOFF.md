@@ -1,7 +1,7 @@
 # PixelVolumeMixer — AI Agent Handoff Context
 
 Use this document as the full context for any model/agent taking over development.
-Last updated: 2026-12-13. Base: `origin/master` @ `17a6d24` (tag `v1.0` points at `f964168`).
+Last updated: 2026-12-14. Base: `origin/master` (tag `v1.0` points at `f964168`).
 
 ---
 
@@ -106,11 +106,11 @@ It provides **rootless simultaneous per-app media volume control** via **Shizuku
 
 `OverlayController.kt` — pure `WindowManager` + `ComposeView`, no Activity:
 
-- **State 1 — collapsed edge pill:** visible 12.dp × 64.dp semi-transparent
-  Material You pill (primary @ 72% alpha) docked to the right edge; the window is
-  48.dp wide so it is easy to grab. Vertical drag along the edge
-  (`detectDragGestures`), tap-to-expand (`detectTapGestures`) — tap and drag are
-  distinguished by Compose gesture consumption.
+- **State 1 — collapsed edge pill:** a 12.dp × 64.dp semi-transparent Material You
+  pill (primary @ 72% alpha) docked to the right edge. The window is exactly as wide
+  as the pill, so no invisible strip takes touches from the app underneath. Vertical
+  drag along the edge (`detectDragGestures`), tap-to-expand (`detectTapGestures`) —
+  tap and drag are distinguished by Compose gesture consumption.
 - **State 2 — expanded quick-mixer card:** ~330.dp Material 3 `Surface`
   (surfaceContainerHigh, tonal/shadow elevation) with:
   - Master media volume slider + percent (privileged, see below)
@@ -149,6 +149,14 @@ It provides **rootless simultaneous per-app media volume control** via **Shizuku
   `Settings.canDrawOverlays()` passes. Enabling the toggle from MainActivity:
   permission check → `ACTION_MANAGE_OVERLAY_PERMISSION` with
   `package:<applicationId>` URI (fallback to generic page) → enable on grant.
+- **Quick Settings tile** (`MixerTileService`): the **Quick Mixer** tile shows or hides
+  the pill without opening the app. It reads and writes the same
+  `key_floating_overlay_enabled` preference as the in-app switch; the foreground service
+  collector adds or removes the window. If the overlay permission is missing when the
+  tile is turned on, it enables the setting first, opens this app's "Display over other
+  apps" screen, and the existing app-op watcher shows the pill as soon as the user grants
+  permission. The tile state and subtitle follow the stored setting ("Overlay on/off"),
+  not the window, because the window also needs Shizuku and the FGS.
 
 ### Master volume (privileged)
 - AIDL: `getMasterVolume()=8`, `getMasterMaxVolume()=9`, `setMasterVolume(int)=10`
@@ -198,6 +206,7 @@ app/src/main/java/com/mahirxspencer/pixelvolumemixer/
   MainActivity.kt                 Compose UI (status/service/overlay cards, mixer lists, app picker)
   MixerForegroundService.kt       FGS hosting UserService binding + OverlayController
   OverlayController.kt            two-state WindowManager overlay (pill + quick-mixer card)
+  MixerTileService.kt             Quick Settings tile that shows/hides the pill
   VolumeMixerManager.kt           Shizuku binding + all privileged calls + flows
   VolumeMixerViewModel.kt         UiState + ShizukuConnectionStatus enum + AppVolumeItem
   VolumeUserService.kt            privileged shell-UID service (AIDL impl, reflection)
@@ -242,7 +251,7 @@ Note: `.idea/` is untracked+ignored; there are example `ExampleUnitTest.kt` /
   `gradle/actions/setup-gradle`, then runs `assembleDebug assembleRelease testDebugUnitTest
   lintDebug`. The release APK is unsigned there because `signing.properties` stays local.
   `gradlew` is tracked as executable (`100755`) so Linux runners can run it.
-- Working tree clean; `.idea/` removed from index (files still on disk, ignored).
+- Check `git status` for the working-tree state; `.idea/` is ignored.
 - Windows dev machine; the OpenCode shell (pwsh) occasionally fails to spawn with
   "Access is denied" — simply retry the command if that happens.
 
@@ -280,6 +289,11 @@ Note: `.idea/` is untracked+ignored; there are example `ExampleUnitTest.kt` /
   ([run 49081330246](https://github.com/mahirxspencer/PixelVolumeMixer/actions/runs/49081330246)):
   checkout, JDK 25, Gradle setup and the `assembleDebug assembleRelease testDebugUnitTest lintDebug`
   step all passed on `ubuntu-24.04`. The same command passed locally (`BUILD SUCCESSFUL in 1m 44s`).
+- **2026-12-14 (pill window, Quick Settings tile):** the collapsed window is now only the
+  visible 12.dp pill (the invisible 48.dp grab strip is gone), and the **Quick Mixer**
+  Quick Settings tile (`MixerTileService`) shows or hides the pill without opening the
+  app. `./gradlew assembleDebug` ✅ and `./gradlew lintDebug` ✅ (no new warnings).
+  Phone runtime check of the tile and of edge touches in apps is still open.
 - `./gradlew assembleDebug` ✅ (APK: `app/build/outputs/apk/debug/app-debug.apk`)
 - `./gradlew lintDebug` ✅ (remaining warnings are pre-existing: OldTargetApi,
   PrivateApi reflection in UserService, unused template colors, dependency bumps)
@@ -303,12 +317,19 @@ Note: `.idea/` is untracked+ignored; there are example `ExampleUnitTest.kt` /
    moves emulator media volume (`adb shell media volume --stream 3 --get`);
    app slider/mute changes volume; outside tap collapses the card; Chrome stays
    `RESUMED` and never pauses; "All Apps" opens MainActivity.
-6. Tip: switch the emulator to 3-button navigation — the 48dp edge handle strip sits
-   where the gesture-nav back swipe lives.
+6. Tip: switch the emulator to 3-button navigation if the right-edge back swipe
+   competes with the 12dp pill.
 
 ---
 
 ## 10. Known limitations / suggested next steps
+
+### Fixed on 2026-12-14
+
+- Removed the invisible grab strip: the collapsed window is now exactly the visible
+  12.dp pill, so edge touches to its left reach the app underneath.
+- Added the **Quick Mixer** Quick Settings tile (`MixerTileService`) to hide and show
+  the pill without opening the app.
 
 ### Fixed on 2026-12-10
 

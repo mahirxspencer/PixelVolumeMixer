@@ -68,10 +68,9 @@ import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.mahirxspencer.pixelvolumemixer.ui.theme.PixelVolumeMixerTheme
 import kotlin.math.roundToInt
 
-// Collapsed edge handle: a 12dp visible pill inside a 48dp touch window. The 36dp beside
-// the pill is an invisible grab strip, so a drag can start well inside the screen edge.
+// Collapsed edge handle: a 12dp visible pill. The window is only as wide as the pill, so no
+// invisible strip takes touches from the app underneath.
 private const val COLLAPSED_PILL_WIDTH_DP = 12
-private const val COLLAPSED_TOUCH_WIDTH_DP = 48
 
 /**
  * Two-state WindowManager overlay:
@@ -299,7 +298,7 @@ class OverlayController(private val context: Context) {
         val params = layoutParams ?: return
 
         expanded.value = false
-        params.width = dp(COLLAPSED_TOUCH_WIDTH_DP)
+        params.width = dp(COLLAPSED_PILL_WIDTH_DP)
         params.height = dp(COLLAPSED_HEIGHT_DP)
         params.x = 0
         params.y = clampHandleY(savedHandleY, params.height)
@@ -331,7 +330,7 @@ class OverlayController(private val context: Context) {
             params.x = dp(EDGE_MARGIN_DP)
             params.y = params.y.coerceIn(minHandleY(), maxExpandedY())
         } else {
-            params.width = dp(COLLAPSED_TOUCH_WIDTH_DP)
+            params.width = dp(COLLAPSED_PILL_WIDTH_DP)
             params.height = dp(COLLAPSED_HEIGHT_DP)
             params.x = 0
             params.y = clampHandleY(savedHandleY, params.height)
@@ -366,7 +365,7 @@ class OverlayController(private val context: Context) {
         savedHandleY = initialY
 
         return WindowManager.LayoutParams(
-            dp(COLLAPSED_TOUCH_WIDTH_DP),
+            dp(COLLAPSED_PILL_WIDTH_DP),
             height,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or

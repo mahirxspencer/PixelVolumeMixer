@@ -17,6 +17,7 @@ Android has one media volume for all apps. PixelVolumeMixer lets you set the vol
 
 - **Per-app volume** — set and mute the media volume of each app independently.
 - **Floating pill** — a small, draggable overlay on the right edge. Tap it to open a quick mixer over any app. The window never takes focus, so the video or game under it keeps playing.
+- **Quick Settings tile** — tap the **Quick Mixer** tile to hide the pill or bring it back, without opening the app.
 - **Saved apps** — pinned apps keep their volume across restarts.
 - **Audio mixing (optional)** — let two apps play at once by turning off `TAKE_AUDIO_FOCUS` for a chosen app.
 - **Material You UI** — Jetpack Compose with dynamic color on Android 12 and newer.
@@ -61,6 +62,7 @@ CI runs the same checks in GitHub Actions on every push to `master` and on every
 3. Turn on **Background Mixer Service**.
 4. Add apps with **+ Add App** and set their volume.
 5. Turn on **Floating Edge Overlay** and grant the overlay permission. The pill appears on the right edge. Drag it up or down, and tap it to open the mixer.
+6. To hide the pill, add the **Quick Mixer** tile to Quick Settings and tap it. Tap it again to bring the pill back. The **Floating Edge Overlay** switch in the app does the same. If the overlay permission is missing, the tile opens its settings page and the pill appears when you allow it.
 
 ## How it works
 
@@ -70,7 +72,7 @@ CI runs the same checks in GitHub Actions on every push to `master` and on every
 - The overlay is a `WindowManager` window with `FLAG_NOT_FOCUSABLE`, not an Activity. The app underneath stays resumed.
 - Stack: Kotlin, Jetpack Compose, Material 3, DataStore.
 
-Code map: `VolumeUserService` (privileged audio work), `VolumeMixerManager` (Shizuku binding and state), `OverlayController` (pill and quick mixer), `MainActivity` (Compose UI).
+Code map: `VolumeUserService` (privileged audio work), `VolumeMixerManager` (Shizuku binding and state), `OverlayController` (pill and quick mixer), `MixerTileService` (Quick Settings toggle), `MainActivity` (Compose UI).
 
 ## Limits
 
